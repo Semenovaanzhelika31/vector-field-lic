@@ -61,3 +61,80 @@ def test_rk2_keeps_vortex_streamline_on_circle():
         x = x + h * u2; y = y + h * v2
         u1, v1, _ = f.direction(x, y)
     assert abs(np.hypot(x, y)[0] - 0.5) < 1e-5
+
+
+# --------------------------------------------------------------------------
+# Ядра, RK4, блочная обработка и точность интегратора на точном поле
+# --------------------------------------------------------------------------
+def _vortex_exact_drift(h_px, integrator, R=0.5, path_px=40.0, W=512):
+    """Дрейф радиуса при интегрировании по ТОЧНОЙ формуле вихря (без сетки и интерполяции)."""
+    def d(x, y):
+        r = math.hypot(x, y)
+        return -y / r, x / r
+    h = h_px * 2.0 / W
+    x, y = R, 0.0
+    for _ in range(int(round(path_px / h_px))):
+        u1, v1 = d(x, y)
+        if integrator == "rk2":
+            u, v = d(x + 0.5 * h * u1, y + 0.5 * h * v1)
+        else:
+            u2, v2 = d(x + 0.5 * h * u1, y + 0.5 * h * v1)
+            u3, v3 = d(x + 0.5 * h * u2, y + 0.5 * h * v2)
+            u4, v4 = d(x + h * u3, y + h * v3)
+            u = (u1 + 2 * u2 + 2 * u3 + u4) / 6.0
+            v = (v1 + 2 * v2 + 2 * v3 + v4) / 6.0
+        x += h * u; y += h * v
+    return abs(math.hypot(x, y) - R)
+
+
+def test_kernels_match_reference():
+    f = make_field("superposition", n=201)
+    noise = make_noise(32, 32, seed=2)
+    for kernel in ("triangle", "gauss"):
+        a = lic(f, noise, length_px=6, h_px=0.5, kernel=kernel)
+        b = lic_reference(f, noise, length_px=6, h_px=0.5, kernel=kernel)
+        assert np.array_equal(np.isnan(a), np.isnan(b))
+        m = ~np.isnan(a)
+        assert np.max(np.abs(a[m] - b[m])) < 1e-12
+
+
+def test_rk4_matches_reference():
+    f = make_field("vortexsource", n=201)
+    noise = make_noise(32, 32, seed=3)
+    a = lic(f, noise, length_px=6, h_px=1.0, integrator="rk4")
+    b = lic_reference(f, noise, length_px=6, h_px=1.0, integrator="rk4")
+    assert np.array_equal(np.isnan(a), np.isnan(b))
+    m = ~np.isnan(a)
+    assert np.max(np.abs(a[m] - b[m])) < 1e-12
+
+
+def test_result_does_not_depend_on_chunk_size():
+    f = make_field("superposition")
+    noise = make_noise(96, 96, seed=4)
+    a = lic(f, noise, length_px=8)
+    b = lic(f, noise, length_px=8, chunk=1000)
+    assert np.array_equal(np.isnan(a), np.isnan(b))
+    m = ~np.isnan(a)
+    assert np.max(np.abs(a[m] - b[m])) == 0.0
+
+
+def test_unknown_kernel_or_integrator_raises():
+    f = make_field("uniform")
+    noise = make_noise(16, 16)
+    for kw in ({"kernel": "sinc"}, {"integrator": "euler"}):
+        try:
+            lic(f, noise, length_px=4, **kw)
+        except ValueError:
+            continue
+        raise AssertionError("ожидалось ValueError")
+
+
+def test_rk2_exact_vortex_drift_is_third_order():
+    # на фиксированном пути ошибка RK2 убывает как h^3: при h -> h/2 в 8 раз
+    d2 = _vortex_exact_drift(2.0, "rk2")
+    d1 = _vortex_exact_drift(1.0, "rk2")
+    assert 7.0 < d2 / d1 < 9.0
+
+
+def test_rk4_is_more_accurate_than_rk2_on_exact_vortex():
+    assert _vortex_exact_drift(2.0, "rk4") < 1e-3 * _vortex_exact_drift(2.0, "rk2")

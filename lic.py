@@ -3,8 +3,10 @@
 Что реализовано:
   * поле на регулярной сетке + билинейная интерполяция компонент;
   * нормировка интерполированного вектора (параметризация длиной дуги);
-  * локальная линия тока в обе стороны, схема RK2 (метод средней точки);
-  * прямоугольное ядро, нормировка по фактически использованным весам;
+  * локальная линия тока в обе стороны (RK2 — метод средней точки, или RK4);
+  * ядро свёртки: прямоугольное (по умолчанию), треугольное или гауссово;
+    нормировка по фактически использованным весам;
+  * интегратор: RK2 (по умолчанию) или RK4;
   * остановка при выходе из области, попадании в маску и почти нулевом векторе.
 
 Единицы: длина свёртки и шаг задаются в пикселях выходного изображения.
@@ -28,6 +30,12 @@ class GridField:
         self.valid = valid.astype(bool)
         self.xmin, self.xmax, self.ymin, self.ymax = bounds
         self.ny, self.nx = U.shape
+        # плоские копии и признак «все четыре узла ячейки допустимы» — заранее,
+        # чтобы в цикле интегрирования не делать лишних выборок
+        self._Uf = np.ascontiguousarray(self.U).ravel()
+        self._Vf = np.ascontiguousarray(self.V).ravel()
+        v = self.valid
+        self._cell_ok = (v[:-1, :-1] & v[:-1, 1:] & v[1:, :-1] & v[1:, 1:]).ravel()
 
     def direction(self, x, y):
         """Единичный вектор направления в точках (x, y).
@@ -47,14 +55,12 @@ class GridField:
         w01 = (1 - tx) * ty
         w11 = tx * ty
 
-        def bil(A):
-            return (w00 * A[j0, i0] + w10 * A[j0, i0 + 1] +
-                    w01 * A[j0 + 1, i0] + w11 * A[j0 + 1, i0 + 1])
-
-        u = bil(self.U)
-        v = bil(self.V)
-        ok = inside & (self.valid[j0, i0] & self.valid[j0, i0 + 1] &
-                       self.valid[j0 + 1, i0] & self.valid[j0 + 1, i0 + 1])
+        nx = self.nx
+        idx = j0 * nx + i0
+        Uf, Vf = self._Uf, self._Vf
+        u = w00 * Uf[idx] + w10 * Uf[idx + 1] + w01 * Uf[idx + nx] + w11 * Uf[idx + nx + 1]
+        v = w00 * Vf[idx] + w10 * Vf[idx + 1] + w01 * Vf[idx + nx] + w11 * Vf[idx + nx + 1]
+        ok = inside & self._cell_ok[j0 * (nx - 1) + i0]
         mag = np.hypot(u, v)
         ok &= mag > EPS_ZERO
         safe = np.where(ok, mag, 1.0)
@@ -94,18 +100,91 @@ def _sample_texture(tex, field, x, y, W, H):
     fy = np.clip((field.ymax - y) / dy - 0.5, 0, H - 1 - 1e-9)
     i0 = fx.astype(np.intp); j0 = fy.astype(np.intp)
     tx = fx - i0; ty = fy - j0
-    return ((1 - tx) * (1 - ty) * tex[j0, i0] + tx * (1 - ty) * tex[j0, i0 + 1] +
-            (1 - tx) * ty * tex[j0 + 1, i0] + tx * ty * tex[j0 + 1, i0 + 1])
+    tf = tex.ravel()
+    idx = j0 * W + i0
+    return ((1 - tx) * (1 - ty) * tf[idx] + tx * (1 - ty) * tf[idx + 1] +
+            (1 - tx) * ty * tf[idx + W] + tx * ty * tf[idx + W + 1])
 
 
-def lic(field, noise, length_px=20.0, h_px=0.5, return_stats=False):
-    """LIC с прямоугольным ядром и RK2.
+KERNELS = ("box", "triangle", "gauss")
+INTEGRATORS = ("rk2", "rk4")
+
+
+def kernel_weight(kernel, s_px, length_px):
+    """Вес ядра k(s) на расстоянии s_px вдоль линии тока (центр, s = 0, имеет вес 1)."""
+    if kernel == "box":
+        return 1.0
+    if kernel == "triangle":
+        return max(0.0, 1.0 - s_px / length_px)
+    if kernel == "gauss":
+        sigma = length_px / 2.0                    # на краю отрезка вес e^-2 ≈ 0.135
+        return math.exp(-0.5 * (s_px / sigma) ** 2)
+    raise ValueError(f"неизвестное ядро: {kernel!r}; доступны {KERNELS}")
+
+
+def _step(field, x, y, u1, v1, h, s, integrator):
+    """Один шаг по линии тока. Возвращает (xn, yn, u1n, v1n, ok): ok — шаг допустим."""
+    if integrator == "rk2":
+        u2, v2, ok = field.direction(x + 0.5 * h * s * u1, y + 0.5 * h * s * v1)
+        xn = x + h * s * u2
+        yn = y + h * s * v2
+    elif integrator == "rk4":
+        u2, v2, ok2 = field.direction(x + 0.5 * h * s * u1, y + 0.5 * h * s * v1)
+        u3, v3, ok3 = field.direction(x + 0.5 * h * s * u2, y + 0.5 * h * s * v2)
+        u4, v4, ok4 = field.direction(x + h * s * u3, y + h * s * v3)
+        xn = x + h * s * (u1 + 2 * u2 + 2 * u3 + u4) / 6.0
+        yn = y + h * s * (v1 + 2 * v2 + 2 * v3 + v4) / 6.0
+        ok = ok2 & ok3 & ok4
+    else:
+        raise ValueError(f"неизвестный интегратор: {integrator!r}; доступны {INTEGRATORS}")
+    u1n, v1n, okn = field.direction(xn, yn)
+    return xn, yn, u1n, v1n, ok & okn
+
+
+def _lic_block(field, t, cx, cy, W, H, h, h_px, n_steps, length_px, kernel, integrator):
+    """LIC для блока пикселей (cx, cy — центры пикселей блока)."""
+    _, _, center_ok = field.direction(cx, cy)
+    acc = _sample_texture(t, field, cx, cy, W, H) * center_ok
+    wsum = center_ok.astype(float)
+    steps_used = np.zeros_like(cx)
+    weights = [kernel_weight(kernel, k * h_px, length_px) for k in range(1, n_steps + 1)]
+
+    for s in (+1.0, -1.0):
+        x = cx.copy(); y = cy.copy()
+        u1, v1, _ = field.direction(x, y)
+        alive = center_ok.copy()
+        for k in range(n_steps):
+            xn, yn, u1n, v1n, ok = _step(field, x, y, u1, v1, h, s, integrator)
+            alive &= ok
+            if not alive.any():
+                break
+            w = weights[k]
+            acc += np.where(alive, w * _sample_texture(t, field, xn, yn, W, H), 0.0)
+            wsum += np.where(alive, w, 0.0)
+            steps_used += alive
+            x, y, u1, v1 = xn, yn, u1n, v1n
+
+    out = np.where(center_ok, acc / np.where(wsum > 0, wsum, 1.0), np.nan)
+    return out, steps_used
+
+
+def lic(field, noise, length_px=20.0, h_px=0.5, return_stats=False,
+        kernel="box", integrator="rk2", chunk=16384):
+    """LIC: ядро свёртки и интегратор выбираются параметрами.
 
     noise      — шумовая текстура (H, W), её размер задаёт размер изображения;
     length_px  — длина свёртки в каждую сторону (пиксели);
-    h_px       — шаг интегрирования (пиксели).
+    h_px       — шаг интегрирования (пиксели);
+    kernel     — "box" (по умолчанию), "triangle" или "gauss";
+    integrator — "rk2" (по умолчанию) или "rk4";
+    chunk      — число пикселей в одном блоке: блоки помещаются в кэш процессора,
+                 результат от размера блока не зависит.
     Возвращает изображение (H, W); NaN в пикселях, где поле недопустимо.
     """
+    if kernel not in KERNELS:
+        raise ValueError(f"неизвестное ядро: {kernel!r}; доступны {KERNELS}")
+    if integrator not in INTEGRATORS:
+        raise ValueError(f"неизвестный интегратор: {integrator!r}; доступны {INTEGRATORS}")
     H, W = noise.shape
     dx = (field.xmax - field.xmin) / W
     dy = (field.ymax - field.ymin) / H
@@ -116,32 +195,13 @@ def lic(field, noise, length_px=20.0, h_px=0.5, return_stats=False):
     cx, cy = pixel_centers(field, W, H)
     cx = cx.ravel(); cy = cy.ravel()
     t = noise.astype(float)
-    _, _, center_ok = field.direction(cx, cy)
-
-    acc = _sample_texture(t, field, cx, cy, W, H) * center_ok
-    wsum = center_ok.astype(float)
-    steps_used = np.zeros_like(cx)
-
-    for s in (+1.0, -1.0):
-        x = cx.copy(); y = cy.copy()
-        u1, v1, _ = field.direction(x, y)
-        alive = center_ok.copy()
-        for _ in range(n_steps):
-            xm = x + 0.5 * h * s * u1
-            ym = y + 0.5 * h * s * v1
-            u2, v2, okm = field.direction(xm, ym)
-            xn = x + h * s * u2
-            yn = y + h * s * v2
-            u1n, v1n, okn = field.direction(xn, yn)
-            alive &= okm & okn
-            if not alive.any():
-                break
-            acc += np.where(alive, _sample_texture(t, field, xn, yn, W, H), 0.0)
-            wsum += alive
-            steps_used += alive
-            x, y, u1, v1 = xn, yn, u1n, v1n
-
-    out = np.where(center_ok, acc / np.where(wsum > 0, wsum, 1.0), np.nan).reshape(H, W)
+    out = np.empty(cx.size)
+    steps_used = np.zeros(cx.size)
+    for a in range(0, cx.size, chunk):
+        sl = slice(a, a + chunk)
+        out[sl], steps_used[sl] = _lic_block(field, t, cx[sl], cy[sl], W, H, h, h_px,
+                                             n_steps, length_px, kernel, integrator)
+    out = out.reshape(H, W)
     if return_stats:
         return out, steps_used.reshape(H, W)
     return out
@@ -150,7 +210,7 @@ def lic(field, noise, length_px=20.0, h_px=0.5, return_stats=False):
 # --------------------------------------------------------------------------
 # Эталон на чистом Python (для проверки векторизованной версии)
 # --------------------------------------------------------------------------
-def lic_reference(field, noise, length_px=20.0, h_px=0.5):
+def lic_reference(field, noise, length_px=20.0, h_px=0.5, kernel="box", integrator="rk2"):
     H, W = noise.shape
     dx = (field.xmax - field.xmin) / W
     h = h_px * dx
@@ -191,15 +251,25 @@ def lic_reference(field, noise, length_px=20.0, h_px=0.5):
             for s in (1.0, -1.0):
                 x, y = x0, y0
                 u1, v1, _ = direction(x, y)
-                for _ in range(n_steps):
-                    u2, v2, okm = direction(x + 0.5*h*s*u1, y + 0.5*h*s*v1)
-                    if not okm:
-                        break
-                    xn = x + h*s*u2; yn = y + h*s*v2
+                for k in range(n_steps):
+                    if integrator == "rk2":
+                        u2, v2, okm = direction(x + 0.5*h*s*u1, y + 0.5*h*s*v1)
+                        if not okm:
+                            break
+                        xn = x + h*s*u2; yn = y + h*s*v2
+                    else:                                      # rk4
+                        u2, v2, o2 = direction(x + 0.5*h*s*u1, y + 0.5*h*s*v1)
+                        u3, v3, o3 = direction(x + 0.5*h*s*u2, y + 0.5*h*s*v2)
+                        u4, v4, o4 = direction(x + h*s*u3, y + h*s*v3)
+                        if not (o2 and o3 and o4):
+                            break
+                        xn = x + h*s*(u1 + 2*u2 + 2*u3 + u4)/6.0
+                        yn = y + h*s*(v1 + 2*v2 + 2*v3 + v4)/6.0
                     u1n, v1n, okn = direction(xn, yn)
                     if not okn:
                         break
-                    acc += tex(xn, yn); w += 1.0
+                    wk = kernel_weight(kernel, (k + 1) * h_px, length_px)
+                    acc += wk * tex(xn, yn); w += wk
                     x, y, u1, v1 = xn, yn, u1n, v1n
             out[r, c] = acc / w
     return out
