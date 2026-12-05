@@ -10,7 +10,8 @@ FIELDS = {"uniform": "Равномерный поток", "source": "Источ�
           "superposition": "Суперпозиция"}
 
 
-def render(mode, field_name, size=256, length_px=20, h_px=0.5, arrows_overlay=True, seed=0):
+def render(mode, field_name, size=256, length_px=20, h_px=0.5, arrows_overlay=True, seed=0,
+           kernel="box", integrator="rk2"):
     """Возвращает (figure, время LIC в секундах или None)."""
     f = make_field(field_name)
     fig, ax = plt.subplots(figsize=(6, 6))
@@ -33,7 +34,7 @@ def render(mode, field_name, size=256, length_px=20, h_px=0.5, arrows_overlay=Tr
         import time
         noise = make_noise(size, size, seed=seed)
         t0 = time.perf_counter()
-        img = lic(f, noise, length_px=length_px, h_px=h_px)
+        img = lic(f, noise, length_px=length_px, h_px=h_px, kernel=kernel, integrator=integrator)
         elapsed = time.perf_counter() - t0
         cmap = plt.get_cmap("gray").copy(); cmap.set_bad("#d9534f")
         ax.imshow(np.ma.masked_invalid(img), cmap=cmap, extent=(f.xmin, f.xmax, f.ymin, f.ymax), vmin=0.2, vmax=0.8)

@@ -53,22 +53,57 @@ ring &= ~np.isnan(img)
 res["vortex_ratio_tan_rad"] = float(np.nanmean(g_tan[ring]) / np.nanmean(g_rad[ring]))
 print("вихрь: |g_tan|/|g_rad| =", res["vortex_ratio_tan_rad"])
 
-# 5) Ошибка RK2 на линии тока вихря: дрейф радиуса при пошаговом интегрировании
-f = make_field("vortex", n=801)
-drift = {}
-for h_px in (2.0, 1.0, 0.5, 0.25):
-    h = h_px * 2.0 / W
+# 5) Ошибка интегратора на линии тока вихря: дрейф радиуса при пошаговом интегрировании.
+#    Линия тока вихря — окружность, поэтому дрейф |r - r0| прямо измеряет ошибку.
+#    Считаем двумя способами, чтобы разделить вклады:
+#      grid  — поле берётся с сетки 801x801 через билинейную интерполяцию
+#              (ошибка интерполяции + ошибка схемы), как в самом LIC;
+#      exact — поле вычисляется по точной формуле (ошибка только схемы).
+W_DRIFT = 512                    # размер изображения, к которому относятся «пиксели» (область [-1, 1], пиксель = 2/512)
+
+
+def vortex_drift(h_px, integrator, exact):
+    f = make_field("vortex", n=801)
+    h = h_px * 2.0 / W_DRIFT
+    if exact:
+        def direction(x, y):
+            r = np.hypot(x, y)
+            return -y / r, x / r
+    else:
+        def direction(x, y):
+            u, v, _ = f.direction(x, y)
+            return u, v
     x = np.array([0.5]); y = np.array([0.0])
-    u1, v1, _ = f.direction(x, y)
-    L = 40.0 / h_px                           # путь 40 пикселей = 0.3125 ед. длины
-    for _ in range(int(L)):
-        xm = x + 0.5 * h * u1; ym = y + 0.5 * h * v1
-        u2, v2, _ = f.direction(xm, ym)
-        x = x + h * u2; y = y + h * v2
-        u1, v1, _ = f.direction(x, y)
-    drift[h_px] = float(abs(np.hypot(x, y)[0] - 0.5))
-res["rk2_radius_drift"] = drift
-print("дрейф радиуса (RK2, путь 40 px):", drift)
+    for _ in range(int(round(40.0 / h_px))):         # путь 40 пикселей
+        u1, v1 = direction(x, y)
+        if integrator == "rk2":
+            u, v = direction(x + 0.5 * h * u1, y + 0.5 * h * v1)
+        else:
+            u2, v2 = direction(x + 0.5 * h * u1, y + 0.5 * h * v1)
+            u3, v3 = direction(x + 0.5 * h * u2, y + 0.5 * h * v2)
+            u4, v4 = direction(x + h * u3, y + h * v3)
+            u = (u1 + 2 * u2 + 2 * u3 + u4) / 6.0
+            v = (v1 + 2 * v2 + 2 * v3 + v4) / 6.0
+        x = x + h * u; y = y + h * v
+    return float(abs(np.hypot(x, y)[0] - 0.5))
+
+
+steps = (2.0, 1.0, 0.5, 0.25)
+drift = {"rk2_grid": {}, "rk2_exact": {}, "rk4_grid": {}, "rk4_exact": {}}
+for h_px in steps:
+    for integ in ("rk2", "rk4"):
+        for exact in (False, True):
+            drift[f"{integ}_{'exact' if exact else 'grid'}"][h_px] = vortex_drift(h_px, integ, exact)
+res["rk2_radius_drift"] = drift["rk2_grid"]          # прежний ключ: RK2 на сетке
+res["radius_drift"] = drift
+print("дрейф радиуса, путь 40 px (сетка = интерполяция + схема, точное поле = только схема):")
+print("  h, px |  RK2 сетка | RK2 точное | RK4 сетка | RK4 точное")
+for h_px in steps:
+    print("  %5.2f | %.2e | %.2e | %.2e | %.2e" % (h_px, drift["rk2_grid"][h_px], drift["rk2_exact"][h_px],
+                                                    drift["rk4_grid"][h_px], drift["rk4_exact"][h_px]))
+ex = [drift["rk2_exact"][h] for h in steps]
+res["rk2_exact_order"] = [float(np.log2(ex[i] / ex[i + 1])) for i in range(len(ex) - 1)]
+print("порядок RK2 на точном поле (log2 отношения при h -> h/2):", [round(p, 2) for p in res["rk2_exact_order"]])
 
 # 6) Седло: около нуля поле не должно ломать расчёт (нет NaN вне критической точки)
 img = lic(make_field("saddle"), noise, length_px=20)
