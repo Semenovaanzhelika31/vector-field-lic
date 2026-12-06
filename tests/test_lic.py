@@ -156,6 +156,6 @@ def test_course_superposition_stagnation_point():
 
 def test_course_fields_have_expected_domain():
     from lic import make_field_course
-    for name in ("vortex", "superposition"):
+    for name in ("uniform", "source", "sink", "vortex", "vortexsource", "dipole", "saddle", "superposition"):
         f = make_field_course(name, n=201)
         assert (f.xmin, f.xmax, f.ymin, f.ymax) == (-3.0, 3.0, -3.0, 3.0)

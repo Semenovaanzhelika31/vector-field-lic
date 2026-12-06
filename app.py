@@ -7,11 +7,9 @@ st.set_page_config(page_title="Визуализация векторных по�
 st.title("Визуализация двумерных векторных полей")
 
 field = st.sidebar.selectbox("Поле", list(FIELDS), format_func=lambda k: FIELDS[k])
-area = "unit"
-if field in ("vortex", "superposition"):
-    area = st.sidebar.radio("Область и параметры", ["unit", "course"],
-                            format_func=lambda k: {"unit": "[-1, 1]², параметры по умолчанию",
-                                                   "course": "[-3, 3]², как в прошлой курсовой"}[k])
+area = st.sidebar.radio("Область и параметры", ["unit", "course"],
+                        format_func=lambda k: {"unit": "[-1, 1]², параметры по умолчанию",
+                                               "course": "[-3, 3]², как в прошлой курсовой"}[k])
 mode = st.sidebar.radio("Режим", ["Стрелки", "Линии тока", "LIC"], index=2)
 
 size, length_px, h_px, overlay = 256, 20, 0.5, True

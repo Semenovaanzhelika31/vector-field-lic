@@ -27,7 +27,7 @@
     img = lic(make_field("vortex"), make_noise(512, 512), length_px=20, h_px=0.5,
               kernel="gauss", integrator="rk4")   # по умолчанию "box" и "rk2"
 
-Поля прошлой курсовой (вихрь Γ = 1; суперпозиция Q = 8,2, V₀ = 1,2, a = 1,5; область [-3, 3]²):
+Все поля с параметрами прошлой курсовой (область [-3, 3]²; суперпозиция Q = 8,2, V₀ = 1,2, a = 1,5; остальные Q = Γ = M = 1):
 
     from lic import make_field_course
     f = make_field_course("superposition")   # в приложении: «Область и параметры» -> как в прошлой курсовой
