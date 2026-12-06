@@ -9,7 +9,7 @@ import matplotlib.pyplot as plt
 from lic import make_field_course, make_noise, lic
 
 os.makedirs("figures", exist_ok=True)
-for name in ("vortex", "superposition"):
+for name in ("uniform", "source", "sink", "vortex", "vortexsource", "dipole", "saddle", "superposition"):
     f = make_field_course(name)
     img = lic(f, make_noise(512, 512, seed=0), length_px=20, h_px=0.5)
     fig, ax = plt.subplots(figsize=(5.3, 5.3), dpi=100)

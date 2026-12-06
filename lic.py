@@ -335,13 +335,18 @@ def make_field(name, n=401, bounds=(-1.0, 1.0, -1.0, 1.0), r_mask=0.06, angle_de
 
 
 def make_field_course(name, n=601, **kw):
-    """Поля прошлой курсовой на области [-3, 3]² (те же параметры, что в первом приложении):
-    «vortex»: Γ = 1 (strength = Γ/2π);
-    «superposition»: Q = 8.2, V0 = 1.2, a = 1.5 (strength = Q/2π). Маска вокруг особенностей 0.15–0.2."""
-    if name == "vortex":
+    """Поля прошлой курсовой на области [-3, 3]² с теми же параметрами, что в первом приложении:
+    источник/сток Q = ±1, вихрь Γ = 1, вихреисточник Q = Γ = 1, диполь M = 1 (strength = параметр/2π);
+    равномерный поток под углом 0°, седло k = 1;
+    суперпозиция: Q = 8.2, V0 = 1.2, a = 1.5. Маска вокруг особенностей: 0.2 (суперпозиция 0.15)."""
+    if name in ("source", "sink", "vortex", "vortexsource", "dipole"):
         p = dict(strength=1.0 / (2 * math.pi), r_mask=0.2)
     elif name == "superposition":
         p = dict(strength=8.2 / (2 * math.pi), V0=1.2, a=1.5, r_mask=0.15)
+    elif name == "uniform":
+        p = dict(angle_deg=0.0)
+    elif name == "saddle":
+        p = {}
     else:
         raise ValueError(f"нет параметров прошлой курсовой для поля {name!r}")
     p.update(kw)
