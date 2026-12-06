@@ -138,3 +138,24 @@ def test_rk2_exact_vortex_drift_is_third_order():
 
 def test_rk4_is_more_accurate_than_rk2_on_exact_vortex():
     assert _vortex_exact_drift(2.0, "rk4") < 1e-3 * _vortex_exact_drift(2.0, "rk2")
+
+
+def test_course_superposition_stagnation_point():
+    """Поля прошлой курсовой: точка торможения суперпозиции на оси x при x² = a² + Q·a/(π·V0)."""
+    import math
+    from lic import make_field_course
+    f = make_field_course("superposition", n=1201)
+    x_th = math.sqrt(1.5 ** 2 + 8.2 * 1.5 / (math.pi * 1.2))      # ≈ 2.35
+    xs = np.linspace(2.0, 2.8, 400)
+    u, v, ok = f.direction(xs, np.zeros_like(xs))
+    assert ok.all()
+    # справа от стока знак u меняется с «−» на «+» в точке торможения
+    i = np.where(np.diff(np.sign(u)) != 0)[0]
+    assert len(i) == 1 and abs(xs[i[0]] - x_th) < 0.01
+
+
+def test_course_fields_have_expected_domain():
+    from lic import make_field_course
+    for name in ("vortex", "superposition"):
+        f = make_field_course(name, n=201)
+        assert (f.xmin, f.xmax, f.ymin, f.ymax) == (-3.0, 3.0, -3.0, 3.0)

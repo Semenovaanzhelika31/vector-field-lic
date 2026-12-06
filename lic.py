@@ -291,41 +291,61 @@ def _point(kind, X, Y, x0=0.0, y0=0.0, k=1.0):
     raise ValueError(kind)
 
 
-def make_field(name, n=401, bounds=(-1.0, 1.0, -1.0, 1.0), r_mask=0.06, angle_deg=30.0):
-    """Тестовые поля. Сингулярные центры маскируются кругом радиуса r_mask."""
+def make_field(name, n=401, bounds=(-1.0, 1.0, -1.0, 1.0), r_mask=0.06, angle_deg=30.0,
+               strength=1.0, V0=0.5, a=0.5):
+    """Тестовые поля. Сингулярные центры маскируются кругом радиуса r_mask.
+
+    strength — множитель источника/вихря/диполя (в формулах Q/(2π), Γ/(2π), M/(2π));
+    V0 и a — скорость потока и положение источника/стока (-a, 0), (a, 0) для «superposition».
+    Значения по умолчанию дают прежние поля на области [-1, 1]².
+    Поля из прошлой курсовой (область [-3, 3]²): make_field_course(name)."""
     xmin, xmax, ymin, ymax = bounds
     xs = np.linspace(xmin, xmax, n); ys = np.linspace(ymin, ymax, n)
     X, Y = np.meshgrid(xs, ys)
     valid = np.ones_like(X, dtype=bool)
-    a = math.radians(angle_deg)
+    ang = math.radians(angle_deg)
 
     if name == "uniform":
-        U = np.full_like(X, math.cos(a)); V = np.full_like(X, math.sin(a))
+        U = np.full_like(X, math.cos(ang)); V = np.full_like(X, math.sin(ang))
     elif name in ("source", "sink"):
-        U, V = _point("source", X, Y, k=1.0 if name == "source" else -1.0)
+        U, V = _point("source", X, Y, k=strength if name == "source" else -strength)
         valid &= np.hypot(X, Y) > r_mask
     elif name == "vortex":
-        U, V = _point("vortex", X, Y)
+        U, V = _point("vortex", X, Y, k=strength)
         valid &= np.hypot(X, Y) > r_mask
     elif name == "dipole":
-        U, V = _point("dipole", X, Y)
+        U, V = _point("dipole", X, Y, k=strength)
         valid &= np.hypot(X, Y) > r_mask
     elif name == "saddle":
         U, V = X.copy(), -Y.copy()                 # нулевая критическая точка, не сингулярность
     elif name == "vortexsource":                   # источник + вихрь: логарифмические спирали
-        u1, v1 = _point("source", X, Y, k=1.0)
-        u2, v2 = _point("vortex", X, Y, k=1.0)
+        u1, v1 = _point("source", X, Y, k=strength)
+        u2, v2 = _point("vortex", X, Y, k=strength)
         U = u1 + u2; V = v1 + v2
         valid &= np.hypot(X, Y) > r_mask
     elif name == "superposition":
-        u1, v1 = _point("source", X, Y, -0.5, 0.0, 1.0)
-        u2, v2 = _point("source", X, Y, 0.5, 0.0, -1.0)
-        U = 0.5 + u1 + u2; V = v1 + v2
-        valid &= (np.hypot(X + 0.5, Y) > r_mask) & (np.hypot(X - 0.5, Y) > r_mask)
+        u1, v1 = _point("source", X, Y, -a, 0.0, strength)
+        u2, v2 = _point("source", X, Y, a, 0.0, -strength)
+        U = V0 + u1 + u2; V = v1 + v2
+        valid &= (np.hypot(X + a, Y) > r_mask) & (np.hypot(X - a, Y) > r_mask)
     else:
         raise ValueError(name)
     U = np.where(valid, U, 0.0); V = np.where(valid, V, 0.0)
     return GridField(U, V, valid, bounds)
+
+
+def make_field_course(name, n=601, **kw):
+    """Поля прошлой курсовой на области [-3, 3]² (те же параметры, что в первом приложении):
+    «vortex»: Γ = 1 (strength = Γ/2π);
+    «superposition»: Q = 8.2, V0 = 1.2, a = 1.5 (strength = Q/2π). Маска вокруг особенностей 0.15–0.2."""
+    if name == "vortex":
+        p = dict(strength=1.0 / (2 * math.pi), r_mask=0.2)
+    elif name == "superposition":
+        p = dict(strength=8.2 / (2 * math.pi), V0=1.2, a=1.5, r_mask=0.15)
+    else:
+        raise ValueError(f"нет параметров прошлой курсовой для поля {name!r}")
+    p.update(kw)
+    return make_field(name, n=n, bounds=(-3.0, 3.0, -3.0, 3.0), **p)
 
 
 def make_noise(W, H, seed=0):

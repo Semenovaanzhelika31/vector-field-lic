@@ -15,9 +15,10 @@
     streamlit run app.py
 
 ## Тесты и эксперименты
-    python -m pytest tests                 # 12 автотестов
+    python -m pytest tests                 # 14 автотестов
     python experiments/checks.py           # проверки корректности -> checks.json
     python experiments/experiments.py      # рисунки (figures/) и замеры времени -> timing.json
+    python experiments/figures_course.py   # LIC полей прошлой курсовой (область [-3, 3]²) -> figures/fig_course_*.png
 
 Скрипты экспериментов запускайте из корня проекта.
 
@@ -25,6 +26,11 @@
     from lic import make_field, make_noise, lic
     img = lic(make_field("vortex"), make_noise(512, 512), length_px=20, h_px=0.5,
               kernel="gauss", integrator="rk4")   # по умолчанию "box" и "rk2"
+
+Поля прошлой курсовой (вихрь Γ = 1; суперпозиция Q = 8,2, V₀ = 1,2, a = 1,5; область [-3, 3]²):
+
+    from lic import make_field_course
+    f = make_field_course("superposition")   # в приложении: «Область и параметры» -> как в прошлой курсовой
 
 ## Производительность
 Расчёт идёт блоками по 16384 пикселей (блоки помещаются в кэш), выборки из сетки сделаны по плоским
@@ -37,7 +43,7 @@ RK4 на тех же шагах ≈1,7× дороже RK2.
 - `render.py` — отрисовка режимов без зависимости от Streamlit
 - `app.py` — веб-интерфейс Streamlit
 - `tests/test_lic.py` — автотесты (эталон, ядра, RK4, блоки, порядок точности на точном поле)
-- `experiments/` — воспроизводимые проверки и замеры
+- `experiments/` — воспроизводимые проверки и замеры; `figures_course.py` — LIC полей прошлой курсовой
 
 ## Ограничения
 Поля на регулярной сетке в квадратных пикселях; расчёт на CPU без параллелизации (оптимизации — блочная обработка).

@@ -3,7 +3,7 @@ import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from lic import make_field, make_noise, lic
+from lic import make_field, make_field_course, make_noise, lic
 
 FIELDS = {"uniform": "Равномерный поток", "source": "Источник", "sink": "Сток",
           "vortex": "Вихрь", "vortexsource": "Вихреисточник", "dipole": "Диполь", "saddle": "Седло (тест)",
@@ -11,9 +11,10 @@ FIELDS = {"uniform": "Равномерный поток", "source": "Источ�
 
 
 def render(mode, field_name, size=256, length_px=20, h_px=0.5, arrows_overlay=True, seed=0,
-           kernel="box", integrator="rk2"):
-    """Возвращает (figure, время LIC в секундах или None)."""
-    f = make_field(field_name)
+           kernel="box", integrator="rk2", area="unit"):
+    """area: "unit" — область [-1, 1]²; "course" — [-3, 3]² и параметры прошлой курсовой (вихрь, суперпозиция).
+    Возвращает (figure, время LIC в секундах или None)."""
+    f = make_field_course(field_name) if area == "course" else make_field(field_name)
     fig, ax = plt.subplots(figsize=(6, 6))
     ax.set_xlim(f.xmin, f.xmax); ax.set_ylim(f.ymin, f.ymax); ax.set_aspect("equal")
     elapsed = None
