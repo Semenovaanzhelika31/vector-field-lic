@@ -7,6 +7,11 @@ st.set_page_config(page_title="Визуализация векторных по�
 st.title("Визуализация двумерных векторных полей")
 
 field = st.sidebar.selectbox("Поле", list(FIELDS), format_func=lambda k: FIELDS[k])
+area = "unit"
+if field in ("vortex", "superposition"):
+    area = st.sidebar.radio("Область и параметры", ["unit", "course"],
+                            format_func=lambda k: {"unit": "[-1, 1]², параметры по умолчанию",
+                                                   "course": "[-3, 3]², как в прошлой курсовой"}[k])
 mode = st.sidebar.radio("Режим", ["Стрелки", "Линии тока", "LIC"], index=2)
 
 size, length_px, h_px, overlay = 256, 20, 0.5, True
@@ -23,11 +28,11 @@ if mode == "LIC":
 
 
 @st.cache_data(show_spinner="Считаю LIC…")
-def cached(mode, field, size, length_px, h_px, overlay, kernel, integrator):
-    return render(mode, field, size, length_px, h_px, overlay, kernel=kernel, integrator=integrator)
+def cached(mode, field, size, length_px, h_px, overlay, kernel, integrator, area):
+    return render(mode, field, size, length_px, h_px, overlay, kernel=kernel, integrator=integrator, area=area)
 
 
-fig, elapsed = cached(mode, field, size, length_px, h_px, overlay, kernel, integrator)
+fig, elapsed = cached(mode, field, size, length_px, h_px, overlay, kernel, integrator, area)
 st.pyplot(fig)
 buf = io.BytesIO()
 fig.savefig(buf, format="png", dpi=150)
