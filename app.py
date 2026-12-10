@@ -31,6 +31,8 @@ else:
     lic_res = st.sidebar.selectbox("Разрешение LIC (px)", [128, 256, 512], index=2)
     lic_L = st.sidebar.slider("Длина свёртки L (px)", 5, 60, 20, 1)
     lic_h = st.sidebar.selectbox("Шаг интегрирования h (px)", [1.0, 0.5, 0.25], index=1)
+    lic_kernel = st.sidebar.selectbox("Ядро свёртки", ["Прямоугольное (box)", "Треугольное", "Гауссово", "Ханна (косинус)"])
+    lic_method = st.sidebar.selectbox("Метод интегрирования линии тока", ["RK2 (средняя точка)", "RK4"])
     if view_mode == "LIC + стрелки":
         grid_size = st.sidebar.slider("Число стрелок по стороне (N x N)", 10, 50, 25)
 
@@ -204,8 +206,19 @@ def lic_centers(ft, ap):
     return []
 
 
+def kernel_weight(name, t):
+    """Вес ядра свёртки в точке на расстоянии t = |s|/L ∈ [0, 1] от центра."""
+    if name.startswith("Треугольное"):
+        return 1.0 - t
+    if name.startswith("Гауссово"):
+        return float(np.exp(-0.5*(t/0.4)**2))
+    if name.startswith("Ханна"):
+        return 0.5*(1.0 + np.cos(np.pi*t))
+    return 1.0
+
+
 @st.cache_data(show_spinner="Расчёт LIC...")
-def compute_lic(p, NP, L, h, seed=0):
+def compute_lic(p, NP, L, h, kernel="Прямоугольное (box)", method="RK2 (средняя точка)", seed=0):
     R, NG = LIC_R, LIC_NG
     g = np.linspace(-R, R, NG)
     GX, GY = np.meshgrid(g, g)
@@ -252,21 +265,31 @@ def compute_lic(p, NP, L, h, seed=0):
     Ncnt = np.ones((NP, NP))
     step = h*px
     n = int(L/h)
+    use_rk4 = method.startswith("RK4")
     for sgn in (1, -1):
         x = X0.copy()
         y = Y0.copy()
         alive = ok0.copy()
-        for _ in range(n):
-            u, v, ok = unit(x, y)
-            alive &= ok
-            u2, v2, ok2 = unit(x + sgn*step/2*u, y + sgn*step/2*v)   # RK2, метод средней точки
-            alive &= ok2
-            x = np.where(alive, x + sgn*step*u2, x)
-            y = np.where(alive, y + sgn*step*v2, y)
-            _, _, ok3 = unit(x, y)
-            alive &= ok3
-            S += np.where(alive, noise(x, y), 0.0)
-            Ncnt += alive
+        for j in range(1, n + 1):
+            u1, v1, ok1 = unit(x, y)
+            alive &= ok1
+            if use_rk4:
+                u2, v2, ok2 = unit(x + sgn*step/2*u1, y + sgn*step/2*v1)
+                u3, v3, ok3_ = unit(x + sgn*step/2*u2, y + sgn*step/2*v2)
+                u4, v4, ok4 = unit(x + sgn*step*u3, y + sgn*step*v3)
+                alive &= ok2 & ok3_ & ok4
+                du = (u1 + 2*u2 + 2*u3 + u4)/6
+                dv = (v1 + 2*v2 + 2*v3 + v4)/6
+            else:
+                du, dv, ok2 = unit(x + sgn*step/2*u1, y + sgn*step/2*v1)   # RK2, метод средней точки
+                alive &= ok2
+            x = np.where(alive, x + sgn*step*du, x)
+            y = np.where(alive, y + sgn*step*dv, y)
+            _, _, ok5 = unit(x, y)
+            alive &= ok5
+            w = kernel_weight(kernel, j*h/L)
+            S += np.where(alive, w*noise(x, y), 0.0)
+            Ncnt += w*alive
     I = S / Ncnt          # нормировка по числу фактически использованных точек
     I[~ok0] = np.nan
     return I
@@ -277,7 +300,7 @@ if view_mode != "Стрелки и линии тока":
         st.info("Симметричный LIC не различает источник и сток: изображения совпадают. "
                 "Направление потока показывают стрелки — используйте режим «LIC + стрелки».")
     lic_params = (field_type, Q, Gamma, M, k, V0, a, flow_angle)
-    I = compute_lic(lic_params, lic_res, lic_L, lic_h)
+    I = compute_lic(lic_params, lic_res, lic_L, lic_h, lic_kernel, lic_method)
     fig_lic, ax_lic = plt.subplots(figsize=(8, 8))
     bad = ~np.isfinite(I)
     n_px = I.shape[0]
@@ -311,7 +334,7 @@ if view_mode != "Стрелки и линии тока":
             okm &= np.hypot(GXa - cx, GYa - cy) >= LIC_MASK
         ax_lic.quiver(GXa[okm], GYa[okm], Ua[okm], Va[okm], color="#1f77b4", alpha=0.8,
                       scale=grid_size*1.2, scale_units="width", width=0.003)
-    ax_lic.set_title(f"LIC: {title}, L = {lic_L} px", fontsize=12)
+    ax_lic.set_title(f"LIC: {title}, L = {lic_L} px, {lic_kernel.split(' (')[0].lower()} ядро, {lic_method.split(' (')[0]}", fontsize=11)
     ax_lic.set_xlabel("x")
     ax_lic.set_ylabel("y")
     st.pyplot(fig_lic)
