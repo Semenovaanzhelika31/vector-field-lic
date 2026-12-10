@@ -315,6 +315,11 @@ if view_mode != "Стрелки и линии тока":
     ax_lic.set_xlabel("x")
     ax_lic.set_ylabel("y")
     st.pyplot(fig_lic)
+    import io
+    _buf = io.BytesIO()
+    fig_lic.savefig(_buf, format="png", dpi=200, bbox_inches="tight")
+    st.download_button("⬇ Скачать изображение LIC (PNG)", data=_buf.getvalue(),
+                       file_name="lic.png", mime="image/png")
     st.caption("Красный цвет — замаскированные особые точки и области, где линия тока не может быть построена.")
 
 
