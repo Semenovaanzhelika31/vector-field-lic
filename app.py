@@ -13,27 +13,38 @@ field_type = st.sidebar.selectbox(
     ["Источник (сток)", "Вихрь", "Вихреисточник", "Диполь", "Равномерный поток", "Седло (критическая точка)", "Суперпозиция: поток + источник + сток"]
 )
 
-grid_size = st.sidebar.slider("Размер сетки для стрелок (N x N)", 10, 50, 25)
-show_grid = st.sidebar.checkbox("Показать сетку", True)
-show_streamlines = st.sidebar.checkbox("Показать линии тока", True)
-
 view_mode = st.sidebar.radio("Режим отображения", ["Стрелки и линии тока", "LIC", "LIC + стрелки"])
-if view_mode != "Стрелки и линии тока":
+is_arrows = view_mode == "Стрелки и линии тока"
+is_lic = not is_arrows
+
+# значения по умолчанию (нужны дальше по коду, даже если виджет скрыт)
+grid_size = 25
+show_grid = True
+show_streamlines = True
+arrow_scale = 0.5
+
+if is_arrows:
+    grid_size = st.sidebar.slider("Размер сетки для стрелок (N x N)", 10, 50, 25)
+    show_grid = st.sidebar.checkbox("Показать сетку", True)
+    show_streamlines = st.sidebar.checkbox("Показать линии тока", True)
+else:
     lic_res = st.sidebar.selectbox("Разрешение LIC (px)", [128, 256, 512], index=1)
     lic_L = st.sidebar.slider("Длина свёртки L (px)", 5, 60, 20, 1)
     lic_h = st.sidebar.selectbox("Шаг интегрирования h (px)", [1.0, 0.5, 0.25], index=1)
+    if view_mode == "LIC + стрелки":
+        grid_size = st.sidebar.slider("Число стрелок по стороне (N x N)", 10, 50, 25)
 
-
-# Масштаб стрелок для разных полей
-if field_type == "Диполь":
-    st.sidebar.markdown(" *Для диполя: уменьшите масштаб (5-15), чтобы стрелки стали длиннее*")
-    arrow_scale = st.sidebar.slider("Масштаб стрелок (чем меньше, тем длиннее)", 2, 30, 10, 1)
-elif field_type.startswith("Суперпозиция"):
-    arrow_scale = st.sidebar.slider("Масштаб стрелок (чем меньше, тем длиннее)", 2, 40, 7, 1)
-elif field_type.startswith("Седло"):
-    arrow_scale = st.sidebar.slider("Масштаб стрелок (чем меньше, тем длиннее)", 2, 40, 8, 1)
-else:
-    arrow_scale = st.sidebar.slider("Множитель длины стрелок", 0.1, 2.0, 0.5, 0.05)
+# Масштаб стрелок — только в режиме «Стрелки и линии тока»
+if is_arrows:
+    if field_type == "Диполь":
+        st.sidebar.markdown(" *Для диполя: уменьшите масштаб (5-15), чтобы стрелки стали длиннее*")
+        arrow_scale = st.sidebar.slider("Масштаб стрелок (чем меньше, тем длиннее)", 2, 30, 10, 1)
+    elif field_type.startswith("Суперпозиция"):
+        arrow_scale = st.sidebar.slider("Масштаб стрелок (чем меньше, тем длиннее)", 2, 40, 7, 1)
+    elif field_type.startswith("Седло"):
+        arrow_scale = st.sidebar.slider("Масштаб стрелок (чем меньше, тем длиннее)", 2, 40, 8, 1)
+    else:
+        arrow_scale = st.sidebar.slider("Множитель длины стрелок", 0.1, 2.0, 0.5, 0.05)
 
 # Динамические параметры
 Q = 1.0
@@ -270,7 +281,7 @@ if view_mode != "Стрелки и линии тока":
     fig_lic, ax_lic = plt.subplots(figsize=(8, 8))
     cmap_lic = plt.get_cmap("gray").copy()
     cmap_lic.set_bad("#e0463c")
-    ax_lic.imshow(I, cmap=cmap_lic, extent=[-LIC_R, LIC_R, -LIC_R, LIC_R], origin="lower", vmin=0.2, vmax=0.8)
+    ax_lic.imshow(I, cmap=cmap_lic, extent=[-LIC_R, LIC_R, -LIC_R, LIC_R], origin="lower", vmin=0.28, vmax=0.72, interpolation="bicubic")
     if view_mode == "LIC + стрелки":
         gx = np.linspace(-LIC_R, LIC_R, grid_size)
         GXa, GYa = np.meshgrid(gx, gx)
