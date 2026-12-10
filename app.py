@@ -28,7 +28,7 @@ if is_arrows:
     show_grid = st.sidebar.checkbox("Показать сетку", True)
     show_streamlines = st.sidebar.checkbox("Показать линии тока", True)
 else:
-    lic_res = st.sidebar.selectbox("Разрешение LIC (px)", [128, 256, 512], index=1)
+    lic_res = st.sidebar.selectbox("Разрешение LIC (px)", [128, 256, 512], index=2)
     lic_L = st.sidebar.slider("Длина свёртки L (px)", 5, 60, 20, 1)
     lic_h = st.sidebar.selectbox("Шаг интегрирования h (px)", [1.0, 0.5, 0.25], index=1)
     if view_mode == "LIC + стрелки":
@@ -279,9 +279,16 @@ if view_mode != "Стрелки и линии тока":
     lic_params = (field_type, Q, Gamma, M, k, V0, a, flow_angle)
     I = compute_lic(lic_params, lic_res, lic_L, lic_h)
     fig_lic, ax_lic = plt.subplots(figsize=(8, 8))
-    cmap_lic = plt.get_cmap("gray").copy()
-    cmap_lic.set_bad("#e0463c")
-    ax_lic.imshow(I, cmap=cmap_lic, extent=[-LIC_R, LIC_R, -LIC_R, LIC_R], origin="lower", vmin=0.28, vmax=0.72, interpolation="bicubic")
+    bad = ~np.isfinite(I)
+    vals = I[~bad]
+    lo, hi = (np.percentile(vals, 1), np.percentile(vals, 99)) if vals.size else (0.0, 1.0)
+    I_show = np.where(bad, np.nanmean(vals) if vals.size else 0.5, I)
+    ext = [-LIC_R, LIC_R, -LIC_R, LIC_R]
+    ax_lic.imshow(I_show, cmap="gray", extent=ext, origin="lower", vmin=lo, vmax=hi, interpolation="bilinear")
+    # замаскированные области — красным, без сглаживания
+    from matplotlib.colors import ListedColormap
+    ax_lic.imshow(np.where(bad, 1.0, np.nan), cmap=ListedColormap(["#e0463c"]), extent=ext,
+                  origin="lower", interpolation="nearest", vmin=0, vmax=1)
     if view_mode == "LIC + стрелки":
         gx = np.linspace(-LIC_R, LIC_R, grid_size)
         GXa, GYa = np.meshgrid(gx, gx)
