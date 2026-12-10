@@ -286,7 +286,7 @@ if view_mode != "Стрелки и линии тока":
     near_center = np.zeros_like(bad)
     centers = lic_centers(field_type, a)
     for cx, cy in centers:
-        near_center |= np.hypot(PX - cx, PY - cy) <= LIC_MASK * 1.1
+        near_center |= np.hypot(PX - cx, PY - cy) <= LIC_MASK + 3 * (2 * LIC_R / n_px)
     I_show = np.where(bad, 0.5, I)
     ext = [-LIC_R, LIC_R, -LIC_R, LIC_R]
     ax_lic.imshow(I_show, cmap="gray", extent=ext, origin="lower", vmin=0.2, vmax=0.8, interpolation="bilinear")
