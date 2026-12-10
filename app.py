@@ -280,15 +280,25 @@ if view_mode != "Стрелки и линии тока":
     I = compute_lic(lic_params, lic_res, lic_L, lic_h)
     fig_lic, ax_lic = plt.subplots(figsize=(8, 8))
     bad = ~np.isfinite(I)
-    vals = I[~bad]
-    lo, hi = (np.percentile(vals, 1), np.percentile(vals, 99)) if vals.size else (0.0, 1.0)
-    I_show = np.where(bad, np.nanmean(vals) if vals.size else 0.5, I)
+    n_px = I.shape[0]
+    xs = np.linspace(-LIC_R, LIC_R, n_px)
+    PX, PY = np.meshgrid(xs, xs)
+    near_center = np.zeros_like(bad)
+    centers = lic_centers(field_type, a)
+    for cx, cy in centers:
+        near_center |= np.hypot(PX - cx, PY - cy) <= LIC_MASK * 1.1
+    I_show = np.where(bad, 0.5, I)
     ext = [-LIC_R, LIC_R, -LIC_R, LIC_R]
-    ax_lic.imshow(I_show, cmap="gray", extent=ext, origin="lower", vmin=lo, vmax=hi, interpolation="bilinear")
-    # замаскированные области — красным, без сглаживания
+    ax_lic.imshow(I_show, cmap="gray", extent=ext, origin="lower", vmin=0.2, vmax=0.8, interpolation="bilinear")
+    # центры — красные круги; прочие замаскированные области — красным без сглаживания
+    from matplotlib.patches import Circle
     from matplotlib.colors import ListedColormap
-    ax_lic.imshow(np.where(bad, 1.0, np.nan), cmap=ListedColormap(["#e0463c"]), extent=ext,
-                  origin="lower", interpolation="nearest", vmin=0, vmax=1)
+    for cx, cy in centers:
+        ax_lic.add_patch(Circle((cx, cy), LIC_MASK, color="#e0463c", zorder=3))
+    other = bad & ~near_center
+    if other.any():
+        ax_lic.imshow(np.where(other, 1.0, np.nan), cmap=ListedColormap(["#e0463c"]), extent=ext,
+                      origin="lower", interpolation="nearest", vmin=0, vmax=1)
     if view_mode == "LIC + стрелки":
         gx = np.linspace(-LIC_R, LIC_R, grid_size)
         GXa, GYa = np.meshgrid(gx, gx)
